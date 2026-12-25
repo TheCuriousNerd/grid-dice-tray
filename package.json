@@ -1,0 +1,11 @@
+{
+  "name": "grid-dice-tray",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "catalog": "node scripts/catalog.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  }
+}

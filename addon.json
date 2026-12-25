@@ -1,0 +1,9 @@
+{
+  "id": "ext.dice-tray",
+  "name": "Dice Tray",
+  "version": "0.1.0",
+  "description": "Roll d4 through d100 with Grid physics, modifiers and a local roll history.",
+  "client": {
+    "entry": "index.js"
+  }
+}
