@@ -1,12 +1,17 @@
 # Dice Tray for Grid Zero
 
-Roll physical dice where you look, or choose **Throw dice** in Pointer Tools and click a landing spot. This is the dice portion of the Grid Zero trailer's Tabletop module. It runs independently of the tour and battle map. Avoid loading the trailer's Tabletop module alongside it because both register the same command and pointer tool.
+Roll dice on the floor of a Grid Zero space, aim a throw or pick up a settled die and toss it again. Dice Tray is a free, standalone client module adapted from the Grid Zero trailer.
 
-## Install privately
+## Install from GitHub
 
-1. Open **Cyberdeck → Modules → Installed / Runtime → File…** and select **index.js** from this checkout. You can also drop it on the Modules tab.
-2. Review the source and select **Install ext.dice-tray**. This uses Grid's full-access client runtime. Only install a copy you trust.
-3. Open **Dice Tray** from the installed modules list, or enter `roll 2d6+3` in the console.
+1. Open **Cyberdeck → Modules → Browse → Registries and GitHub**.
+2. Paste `https://github.com/TheCuriousNerd/grid-dice-tray` into **GitHub module URL** and select **Find modules**.
+3. On **Dice Tray**, select **Review & install**. Review the source, then select **Install ext.dice-tray**. Grid client modules run with full access. Only install code you trust.
+4. Open **Dice Tray** from the installed modules list or enter `roll 2d6+3` in the console.
+
+For offline installation, download this repository and import **index.js** using **Cyberdeck → Modules → Installed / Runtime → File…**. Avoid enabling the trailer’s Tabletop module at the same time. Both register the same roll command.
+
+## Roll dice
 
 The initial selection is one d20. Tap × to start a different pool, tap dice to add them, and right-click to subtract one. An empty selection defaults to a d20. Use + and − to adjust the total. Turn off **Keep dice** to replace previous throws. **Clear dice** also cancels a throw in progress.
 
@@ -28,7 +33,7 @@ Rethrowing one die keeps the other dice and records a new result without reapply
 
 ## Verification
 
-The full smoke test needs Grid with `registerToolbarAction` and `openWidgetSettings` (branch `codex/toolbar-actions` based on 898f524c). No build step. Run `npm test` with Node 24 or later. For the browser test, run `npm run dev -- --host 127.0.0.1 --port 5379 --strictPort` in Grid. In this checkout run:
+Grid Zero 0.0.42 supports the tray and console rolls. The quick picker, toolbar launchers and direct link to the button settings require [Grid toolbar actions](https://github.com/TheCuriousNerd/grid/pull/501). Use a checkout containing that change for the full smoke test. No build step. Run `npm test` with Node 24 or later. For the browser test, run `npm run dev -- --host 127.0.0.1 --port 5379 --strictPort` in Grid. In this checkout run:
 
 ```sh
 npm install --no-save --package-lock=false playwright@1.58.2
@@ -38,8 +43,10 @@ npm run smoke
 
 The smoke test uses a disposable browser profile, imports the file in Cyberdeck, rolls each die type, checks reload and disable behavior, restarts the page and uninstalls the module.
 
-## Future catalog listing
+## Registry maintenance
 
-Grid fetches GitHub content anonymously. This private repository cannot serve installs or automatic updates from Browse. Keep tokens out of URLs. For private testing use the file import above.
+Run `npm run --silent catalog` to generate a minimal v1 catalog pinned to the committed client. For the official directory, follow the [registry submission guide](https://github.com/TheCuriousNerd/grid-module-registry/blob/main/CONTRIBUTING.md) to supply the additional publisher, licensing, compatibility and privacy fields.
 
-Run `npm run --silent catalog` to print a draft v1 catalog for the committed HEAD. The script pins the Git revision and hashes the committed client bytes. It never publishes. Before listing, decide on licensing and an anonymously accessible distribution location, regenerate the entry for that location and verify a live install. Keep addon.json, package.json and the client manifest version aligned.
+## License
+
+[MIT](LICENSE.md) © 2026 Alex Strupinski.
