@@ -23,12 +23,12 @@ try {
     .first()
     .setInputFiles(process.cwd() + '/index.js');
   await p.locator('.cyb-mod-review-install').click();
-  await p.waitForFunction(() => window.grid.modules.get('ext.dice-tray')?.api);
+  await p.waitForFunction(() => window.grid.modules.get('ext.thecuriousnerd.dice-tray')?.api);
   await p.evaluate(() => {
-    window.grid.modules.get('ext.dice-tray').api.openTray();
+    window.grid.modules.get('ext.thecuriousnerd.dice-tray').api.openTray();
   });
   await p.locator('.grid-dice-roll').click();
-  await p.waitForFunction(() => window.grid.modules.get('ext.dice-tray').api.getHistory().length);
+  await p.waitForFunction(() => window.grid.modules.get('ext.thecuriousnerd.dice-tray').api.getHistory().length);
   console.log(await p.locator('.grid-dice-tray').innerText());
   await p.locator('.grid-dice-undo').click();
   await p.locator('[aria-label="Add a d6"]').click();
@@ -38,7 +38,7 @@ try {
   console.log(
     await p.evaluate(async () => {
       const m = window.grid.modules,
-        id = 'ext.dice-tray',
+        id = 'ext.thecuriousnerd.dice-tray',
         api = () => m.get(id).api;
       const mixed = await api().roll('d4+d6+d8+d10+d12+d20+d100-3');
       if (
@@ -63,11 +63,11 @@ try {
   );
   await checkGestures(p);
   await p.reload();
-  await p.waitForFunction(() => window.grid?.modules.get('ext.dice-tray')?.api);
+  await p.waitForFunction(() => window.grid?.modules.get('ext.thecuriousnerd.dice-tray')?.api);
   console.log(
     await p.evaluate(async () => {
       const m = window.grid.modules,
-        id = 'ext.dice-tray';
+        id = 'ext.thecuriousnerd.dice-tray';
       m.get(id).api.openTray();
       await m.uninstall(id);
       if (m.get(id) || document.querySelector('.grid-dice-tray,#grid-dice-styles')) throw Error('cleanup');

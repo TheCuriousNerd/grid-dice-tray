@@ -24,6 +24,7 @@ test('structured input is checked before physics', async () => {
     await assert.rejects(roll.call({ ctx: { signal: { aborted: false } } }, what), /Could not read/);
 });
 test('root manifest points at the self-contained client', () => {
+  assert.equal(manifest.id, 'ext.thecuriousnerd.dice-tray');
   const a = JSON.parse(readFileSync(new URL('../addon.json', import.meta.url)));
   for (const k of ['id', 'name', 'description', 'version']) assert.equal(a[k], manifest[k]);
   assert.equal(a.client.entry, 'index.js');

@@ -4,9 +4,11 @@ Roll dice on the floor of a Grid Zero space, aim a throw or pick up a settled di
 
 ## Install from GitHub
 
+**Upgrading from `ext.dice-tray`?** Grid treats the new ID as a separate module. Uninstall the old module before installing this one to avoid duplicate commands. Saved preferences, the circular launcher position and custom drawer pins stay with the old ID. Reapply them after installing.
+
 1. Open **Cyberdeck → Modules → Browse → Registries and GitHub**.
 2. Paste `https://github.com/TheCuriousNerd/grid-dice-tray` into **GitHub module URL** and select **Find modules**.
-3. On **Dice Tray**, select **Review & install**. Review the source, then select **Install ext.dice-tray**. Grid client modules run with full access. Only install code you trust.
+3. On **Dice Tray**, select **Review & install**. Review the source, then select **Install ext.thecuriousnerd.dice-tray**. Grid client modules run with full access. Only install code you trust.
 4. Open **Dice Tray** from the installed modules list or enter `roll 2d6+3` in the console.
 
 For offline installation, download this repository and import **index.js** using **Cyberdeck → Modules → Installed / Runtime → File…**. Avoid enabling the trailer’s Tabletop module at the same time. Both register the same roll command.

@@ -1,5 +1,5 @@
 {
-  "id": "ext.dice-tray",
+  "id": "ext.thecuriousnerd.dice-tray",
   "name": "Dice Tray",
   "version": "0.1.0",
   "description": "Roll d4 through d100 with Grid physics, modifiers and a local roll history.",

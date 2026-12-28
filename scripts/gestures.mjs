@@ -6,25 +6,25 @@ export async function checkGestures(page) {
   const bar = page.locator('[data-widget-kind="core.ui:canvas-tools"]');
   const toggle = bar.locator('[data-drawer-switch]');
   const tool = (id) => bar.locator('[data-tool="' + id + '"]');
-  const spawn = 'ext.dice-tray:throw-dice';
-  const choose = 'ext.dice-tray:choose-dice',
-    open = 'ext.dice-tray:open-tray';
+  const spawn = 'ext.thecuriousnerd.dice-tray:throw-dice';
+  const choose = 'ext.thecuriousnerd.dice-tray:choose-dice',
+    open = 'ext.thecuriousnerd.dice-tray:open-tray';
   const inspect = () =>
     page.evaluate(() => {
-      const tray = window.grid.modules.get('ext.dice-tray');
+      const tray = window.grid.modules.get('ext.thecuriousnerd.dice-tray');
       return { held: !!tray.hold, dice: tray.api.getDice(), history: tray.api.getHistory() };
     });
   const center = async (index = 0) =>
     page.evaluate((i) => {
       const m = window.grid.modules,
         scene = m.get('core.scene');
-      const pt = new window.THREE.Vector3(...m.get('ext.dice-tray').api.getDice()[i].position).project(
+      const pt = new window.THREE.Vector3(...m.get('ext.thecuriousnerd.dice-tray').api.getDice()[i].position).project(
         scene.api.getInteractionCamera(),
       );
       return [((pt.x + 1) * innerWidth) / 2, ((1 - pt.y) * innerHeight) / 2];
     }, index);
   const settle = () =>
-    page.waitForFunction(() => !window.grid.modules.get('ext.dice-tray').api.isRolling(), null, {
+    page.waitForFunction(() => !window.grid.modules.get('ext.thecuriousnerd.dice-tray').api.isRolling(), null, {
       timeout: 30000,
     });
   const startDrag = async (index = 0) => {
@@ -37,9 +37,9 @@ export async function checkGestures(page) {
   await page.evaluate(async () => {
     const m = window.grid.modules;
     for (const w of [...m.get('core.ui').windowManager.windows])
-      if (['cyberdeck', 'ext.dice-tray:tray', 'pointer-tools'].includes(w.kind)) w.close();
+      if (['cyberdeck', 'ext.thecuriousnerd.dice-tray:tray', 'pointer-tools'].includes(w.kind)) w.close();
     m.get('core.scene').api.setViewMode('flatland');
-    m.get('ext.dice-tray').api.clear();
+    m.get('ext.thecuriousnerd.dice-tray').api.clear();
     await m.installFromCode(
       `
       export const manifest={id:'ext.pointer-probe',name:'Probe',version:'1.0.0',dependencies:['core.ui']};
@@ -90,13 +90,13 @@ export async function checkGestures(page) {
   assert.equal(await tray.locator('.grid-dice-formula').innerText(), '2d6');
   await tray.locator('.grid-dice-undo').click();
   await tray.getByLabel('Dice Tray button settings').click();
-  const checkbox = page.locator('input[data-widget-id="ext.dice-tray:launcher"]');
+  const checkbox = page.locator('input[data-widget-id="ext.thecuriousnerd.dice-tray:launcher"]');
   assert.equal(await checkbox.isChecked(), false);
   await checkbox.check();
   const closeWindows = () =>
     page.evaluate(() => {
       for (const w of [...window.grid.modules.get('core.ui').windowManager.windows])
-        if (['cyberdeck', 'ext.dice-tray:tray'].includes(w.kind)) w.close();
+        if (['cyberdeck', 'ext.thecuriousnerd.dice-tray:tray'].includes(w.kind)) w.close();
     });
   await closeWindows();
   await page.locator('.grid-dice-launcher').click();
@@ -107,7 +107,7 @@ export async function checkGestures(page) {
   await tool(choose).click();
   await popup.waitFor({ state: 'detached' });
   assert.equal(await tool('default').getAttribute('aria-pressed'), 'true');
-  await page.evaluate(() => window.grid.modules.get('ext.dice-tray').api.clear());
+  await page.evaluate(() => window.grid.modules.get('ext.thecuriousnerd.dice-tray').api.clear());
   console.log('Quick rolls, tray, circle and custom drawer actions preserve Select');
   await tool(spawn).press('Alt+ArrowLeft');
   assert.equal(await bar.locator('[data-row=drawing] [data-tool]').first().getAttribute('data-tool'), spawn);
@@ -143,7 +143,7 @@ export async function checkGestures(page) {
   await page.mouse.click(180, 300);
   assert.equal((await inspect()).dice.length, 1);
   await page.evaluate(() =>
-    window.grid.modules.get('ext.dice-tray').api.roll('d100+7', {
+    window.grid.modules.get('ext.thecuriousnerd.dice-tray').api.roll('d100+7', {
       keep: false,
       from: { x: -2, y: 1.8, z: 12 },
       target: { x: -2, y: 0, z: 9 },
@@ -163,7 +163,7 @@ export async function checkGestures(page) {
   await startDrag();
   await page.evaluate(async () => {
     const m = window.grid.modules;
-    await m.setEnabled('ext.dice-tray', false);
+    await m.setEnabled('ext.thecuriousnerd.dice-tray', false);
   });
   await page.mouse.up();
   assert.equal((await inspect()).held, false);
@@ -174,7 +174,7 @@ export async function checkGestures(page) {
   assert.equal(await tool('ext.pointer-probe:mark').count(), 1);
   await page.evaluate(async () => {
     const m = window.grid.modules;
-    await m.setEnabled('ext.dice-tray', true);
+    await m.setEnabled('ext.thecuriousnerd.dice-tray', true);
     await m.reloadModule('core.ui');
     await m.uninstall('ext.pointer-probe');
   });

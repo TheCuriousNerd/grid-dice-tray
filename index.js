@@ -1,5 +1,5 @@
 // Dice Tray for Grid Zero. Import this file in Cyberdeck → Modules.
-const MODULE_ID = 'ext.dice-tray';
+const MODULE_ID = 'ext.thecuriousnerd.dice-tray';
 const TRAY_KIND = `${MODULE_ID}:tray`;
 const LAUNCHER = MODULE_ID + ':launcher';
 const HELP_ID = `${MODULE_ID}:manual`;
@@ -349,7 +349,7 @@ function describeRoll({ dice, modifier }) {
 // ---------- the module ----------
 
 export const manifest = {
-  id: 'ext.dice-tray',
+  id: 'ext.thecuriousnerd.dice-tray',
   name: 'Dice Tray',
   version: '0.1.0',
   description: 'Roll d4 through d100 with Grid physics, modifiers and a local roll history.',
