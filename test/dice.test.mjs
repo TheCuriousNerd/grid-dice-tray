@@ -31,3 +31,55 @@ test('root manifest points at the self-contained client', () => {
   assert.equal(a.version, JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version);
   assert.ok(readFileSync(new URL('../index.js', import.meta.url)).length <= 1024 * 1024);
 });
+
+test('table cleanup keeps a held pair together and removes settled percentile dice as one unit', () => {
+  const unit = { sides: 100, dice: [] };
+  const pair = { units: [unit] };
+  const dice = new Map();
+  for (let id = 0; id < 60; id++) {
+    const die = { id, roll: pair };
+    if (id < 2) unit.dice.push(die);
+    else die.roll = { units: [{ sides: 6, dice: [die] }] };
+    dice.set(id, die);
+  }
+  const table = { dice, rolls: new Set(), hold: { unit }, _take: (d) => dice.delete(d.id) };
+  tray._trim.call(table, 1);
+  assert.deepEqual([...dice.keys()].slice(0, 3), [0, 1, 3]);
+  table.hold = null;
+  tray._trim.call(table, 2);
+  assert.equal(dice.size, 57);
+  assert.equal(dice.has(0) || dice.has(1), false);
+});
+
+test('cancelling a grab restores the original pose and releases physics exactly once', () => {
+  const calls = [];
+  const physics = {
+    setBodyTransform: (_owner, id, { position }) => calls.push([id, position]),
+    setBodyEditing: (_owner, id, editing) => calls.push([id, editing]),
+  };
+  const die = {
+    id: 'd',
+    mesh: {
+      position: {
+        copy(pos) {
+          this.restored = pos;
+        },
+      },
+    },
+    kit: { material: {} },
+  };
+  const original = { x: 2, y: 1, z: -4 };
+  const table = {
+    grid: { modules: { get: () => ({ api: physics }) } },
+    hold: { pointerId: null, parts: [{ die, original }] },
+  };
+  tray._cancelHold.call(table);
+  tray._cancelHold.call(table);
+  assert.equal(table.hold, null);
+  assert.equal(die.mesh.position.restored, original);
+  assert.equal(die.mesh.material, die.kit.material);
+  assert.deepEqual(calls, [
+    ['d', original],
+    ['d', false],
+  ]);
+});

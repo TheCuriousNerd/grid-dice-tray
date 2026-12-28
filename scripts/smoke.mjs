@@ -1,3 +1,4 @@
+import { checkGestures } from './gestures.mjs';
 import { chromium } from 'playwright';
 const b = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] });
 try {
@@ -12,6 +13,7 @@ try {
   );
   await p.goto('http://127.0.0.1:5379/?guest=1&standalone=1');
   await p.waitForFunction(() => window.grid?.modules.get('core.feedback'));
+  await p.getByText('Skip tour', { exact: true }).click();
   await p.evaluate(() => {
     window.grid.modules.get('core.ui').api.openCyberdeck('modules');
   });
@@ -32,6 +34,7 @@ try {
   await p.locator('[aria-label="Add a d6"]').click();
   await p.locator('[aria-label="Raise the modifier"]').click();
   if ((await p.locator('.grid-dice-formula').innerText()) !== '1d6 + 1') throw Error('selection');
+  await p.locator('.grid-dice-undo').click();
   console.log(
     await p.evaluate(async () => {
       const m = window.grid.modules,
@@ -58,6 +61,7 @@ try {
       return { mixed, after };
     }),
   );
+  await checkGestures(p);
   await p.reload();
   await p.waitForFunction(() => window.grid?.modules.get('ext.dice-tray')?.api);
   console.log(

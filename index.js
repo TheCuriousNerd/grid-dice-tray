@@ -1,6 +1,7 @@
 // Dice Tray for Grid Zero. Import this file in Cyberdeck → Modules.
 const MODULE_ID = 'ext.dice-tray';
 const TRAY_KIND = `${MODULE_ID}:tray`;
+const LAUNCHER = MODULE_ID + ':launcher';
 const HELP_ID = `${MODULE_ID}:manual`;
 const OWNER = Symbol(MODULE_ID);
 const SIDES = [4, 6, 8, 10, 12, 20, 100];
@@ -286,7 +287,10 @@ function buildDie(THREE, sides, part = null) {
     roughness: 0.28,
     metalness: 0.08,
   });
+  const heldMaterial = material.clone();
+  heldMaterial.emissiveIntensity = 1.45;
   return {
+    heldMaterial,
     sides,
     verts,
     faces,
@@ -294,6 +298,7 @@ function buildDie(THREE, sides, part = null) {
     material,
     dispose() {
       geometry.dispose();
+      heldMaterial.dispose();
       material.dispose();
       map.dispose();
       emissiveMap.dispose();
@@ -388,14 +393,64 @@ export default {
         owner,
       ),
     );
+    this.hold = null;
+    this.consumedClick = null;
+    this._listenForPickup(ctx);
+    ctx.use(
+      ui.registerWidgetKind(LAUNCHER, () => this._launcher(), {
+        ...owner,
+        label: 'Dice Tray',
+        description: 'Open the dice tray from a circular button.',
+        defaultPlacement: 'bottom-right',
+        defaultVisible: false,
+        configurable: true,
+      }),
+    );
+    ui.createWidget({ id: LAUNCHER, kind: LAUNCHER });
+    if (ui.registerToolbarAction) {
+      ctx.use(
+        ui.registerToolbarAction(
+          {
+            id: 'choose-dice',
+            label: 'Choose dice',
+            icon: 'placeInSpace',
+            dropdown: true,
+            onActivate: ({ anchor }) => this._chooseDice(anchor),
+          },
+          owner,
+        ),
+      );
+      ctx.use(
+        ui.registerToolbarAction(
+          {
+            id: 'open-tray',
+            label: 'Open Dice Tray',
+            icon: 'window',
+            onActivate: () => this.api.openTray(),
+          },
+          owner,
+        ),
+      );
+    }
     ctx.use(
       ui.registerPointerTool(
         {
           id: 'throw-dice',
           label: 'Throw dice',
           icon: 'play',
-          onStart: ({ point }) => {
-            if (point) this._quietly(this.api.roll(this._picked(), { target: point }));
+          openSettings: () => this.api.openTray(),
+          onStart: (event) => {
+            if (this.hold || this.paused || this._pickUp(event)) return;
+            if (event.point) this._quietly(this.api.roll(this._picked(), { target: event.point }));
+          },
+          onMove: (event) => {
+            if (this.hold?.pointerId === null) this._carry(event);
+          },
+          onEnd: (event) => {
+            if (this.hold?.pointerId === null) this._throw(event);
+          },
+          onCancel: () => {
+            if (this.hold?.pointerId === null) this._cancelHold();
           },
         },
         owner,
@@ -466,17 +521,293 @@ export default {
   },
 
   onDisable() {
+    this.grid.modules.get('core.ui')?.api?.getWidget(LAUNCHER)?.setTemporarilyVisible(false);
     this.paused = true;
     this.api.clear();
     this._closeTray();
   },
   onEnable() {
+    this.grid.modules.get('core.ui')?.api?.getWidget(LAUNCHER)?.setTemporarilyVisible(true);
     this.paused = false;
     this._refresh();
   },
   _closeTray() {
+    this.closePicker?.();
     const windows = this.grid.modules.get('core.ui')?.windowManager?.windows || [];
     for (const win of [...windows]) if (win.kind === TRAY_KIND && !win.entityId) win.close();
+  },
+
+  // Assigned tools use Grid's gesture routing (including touch Interact). With
+  // Select active, claim only a primary mouse press that actually hits a die.
+  _listenForPickup(ctx) {
+    const direct = (e) => this.hold?.pointerId != null && this.hold.pointerId === e.pointerId;
+    ctx.addDOMListener(
+      window,
+      'pointerdown',
+      (e) => {
+        this.consumedClick = null;
+        if (
+          this.paused ||
+          !this.dice.size ||
+          this.hold ||
+          e.defaultPrevented ||
+          e.button !== 0 ||
+          e.pointerType !== 'mouse' ||
+          e.buttons !== 1 ||
+          e.shiftKey ||
+          e.altKey ||
+          e.ctrlKey ||
+          e.metaKey
+        )
+          return;
+        const scene = this._scene(),
+          ui = this.grid.modules.get('core.ui')?.api;
+        if (
+          e.target !== scene?.renderer?.domElement ||
+          scene.freeLookActive ||
+          this.grid.modules.get('core.webxr')?.api?.isPresenting?.() ||
+          scene.cameraDirector?.activeId != null ||
+          !ui?.canBeginPointerCamera?.() ||
+          ui.isPointerToolAssigned(0) ||
+          ui.isLeftDragCameraEnabled()
+        )
+          return;
+        if (!this._pickUp(e, e.pointerId)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.consumedClick = e.pointerId;
+        try {
+          e.target.setPointerCapture(e.pointerId);
+        } catch {
+          /* window fallback */
+        }
+      },
+      true,
+    );
+    ctx.addDOMListener(
+      window,
+      'pointermove',
+      (e) => {
+        if (direct(e)) this._carry(e);
+      },
+      true,
+    );
+    ctx.addDOMListener(
+      window,
+      'pointerup',
+      (e) => {
+        if (!direct(e) || e.button !== 0) return;
+        if (document.elementFromPoint(e.clientX, e.clientY) === this._scene()?.renderer?.domElement)
+          this._throw(e);
+        else this._cancelHold();
+      },
+      true,
+    );
+    ctx.addDOMListener(
+      window,
+      'click',
+      (e) => {
+        if (this.consumedClick == null || e.pointerId !== this.consumedClick) return;
+        this.consumedClick = null;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      ctx.addDOMListener(
+        window,
+        type,
+        (e) => {
+          if (direct(e)) this._cancelHold();
+        },
+        true,
+      );
+    }
+    ctx.addDOMListener(
+      window,
+      'keydown',
+      (e) => {
+        if (this.hold && e.key === 'Escape') this._cancelHold();
+      },
+      true,
+    );
+    ctx.addDOMListener(window, 'blur', () => this._cancelHold());
+    for (const name of [
+      'camera:view-mode-changed',
+      'camera:active-changed',
+      'space:leave',
+      'webxr:session-started',
+    ]) {
+      this.grid.modules.on(name, () => this._cancelHold());
+    }
+    this.grid.modules.on('module:before-unload', ({ id }) => {
+      if (['core.ui', 'core.scene', 'core.physics', 'core.input'].includes(id)) this._cancelHold();
+    });
+  },
+
+  _pointerRay({ clientX, clientY }) {
+    const scene = this._scene(),
+      camera = scene?.api?.getInteractionCamera?.();
+    const rect = scene?.renderer?.domElement?.getBoundingClientRect();
+    if (!camera || !rect?.width || !rect.height) return null;
+    const ray = new this.THREE.Raycaster();
+    ray.layers.mask = camera.layers.mask;
+    ray.setFromCamera(
+      { x: (2 * (clientX - rect.left)) / rect.width - 1, y: 1 - (2 * (clientY - rect.top)) / rect.height },
+      camera,
+    );
+    return ray;
+  },
+
+  _pickUp(event, pointerId = null) {
+    if (this.hold || this.paused || !this.dice.size) return false;
+    const T = this.THREE,
+      ray = this._pointerRay(event);
+    const physics = this.grid.modules.get('core.physics')?.api;
+    if (!ray || !physics?.setBodyEditing) return false;
+    // World picks intentionally ignore these local props. Test the actual
+    // convex mesh here, without adding the dice to Grid's entity selection.
+    const hits = [];
+    for (const die of this.dice.values()) {
+      die.mesh.updateWorldMatrix(true, false);
+      T.Mesh.prototype.raycast.call(die.mesh, ray, hits);
+    }
+    const hit = hits.sort((a, b) => a.distance - b.distance)[0];
+    if (!hit) return false;
+    const die = [...this.dice.values()].find((d) => d.mesh === hit.object);
+    if (!die || this.rolls.has(die.roll)) return false;
+    ray.far = hit.distance;
+    const blockers = [];
+    this._scene().scene.traverseVisible((obj) => {
+      if (obj.isMesh && obj.userData.entityId) blockers.push(obj);
+    });
+    if (ray.intersectObjects(blockers, false).length) return false;
+
+    // Pick a d100 up as a unit, even when its two halves landed far apart.
+    const unit = die.roll.units.find((u) => u.dice.includes(die));
+    const origin = die.mesh.position.clone();
+    const camera = this._scene().api.getInteractionCamera();
+    const normal =
+      Math.abs(ray.ray.direction.y) > 0.35
+        ? new T.Vector3(0, 1, 0)
+        : camera.getWorldDirection(new T.Vector3());
+    const plane = new T.Plane().setFromNormalAndCoplanarPoint(normal, origin);
+    const start = ray.ray.intersectPlane(plane, new T.Vector3());
+    if (!start) return false;
+    const side = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+    side.y = 0;
+    side.normalize().multiplyScalar(die.radius * 2.1);
+    const hold = (this.hold = {
+      pointerId,
+      unit,
+      start,
+      origin,
+      plane,
+      position: origin.clone(),
+      samples: [],
+      parts: [],
+      moved: false,
+      x: event.clientX,
+      y: event.clientY,
+    });
+    for (const part of unit.dice) {
+      if (!physics.setBodyEditing(OWNER, part.id, true)) {
+        this._cancelHold();
+        return false;
+      }
+      hold.parts.push({
+        die: part,
+        original: part.mesh.position.clone(),
+        offset: part === die ? new T.Vector3() : side,
+      });
+      part.mesh.material = part.kit.heldMaterial;
+      if (part.label) this._dropLabel(part.label);
+      part.label = null;
+    }
+    this._carry(event);
+    return true;
+  },
+
+  _carry(event) {
+    const h = this.hold;
+    if (!h) return;
+    const T = this.THREE,
+      physics = this.grid.modules.get('core.physics')?.api;
+    const point = this._pointerRay(event)?.ray.intersectPlane(h.plane, new T.Vector3());
+    if (!point || !physics) return;
+    const r = h.unit.dice[0].radius;
+    h.moved ||= Math.hypot(event.clientX - h.x, event.clientY - h.y) > 4;
+    h.position.copy(point).sub(h.start).clampLength(0, 30).add(h.origin);
+    h.position.y = Math.max(r, h.position.y) + 0.65 * r;
+    for (const { die, offset } of h.parts) {
+      die.mesh.position.copy(h.position).add(offset);
+      physics.setBodyTransform(OWNER, die.id, { position: die.mesh.position });
+    }
+    const now = performance.now();
+    h.samples.push({ time: now, point: h.position.clone() });
+    while (h.samples.length > 1 && h.samples[0].time < now - 110) h.samples.shift();
+  },
+
+  _cancelHold() {
+    const h = this.hold;
+    if (!h) return;
+    this.hold = null;
+    const physics = this.grid.modules.get('core.physics')?.api;
+    for (const { die, original } of h.parts) {
+      die.mesh.material = die.kit.material;
+      die.mesh.position.copy(original);
+      physics?.setBodyTransform(OWNER, die.id, { position: original });
+      physics?.setBodyEditing(OWNER, die.id, false);
+    }
+    if (h.pointerId != null) {
+      const canvas = this._scene()?.renderer?.domElement;
+      if (canvas?.hasPointerCapture(h.pointerId)) canvas.releasePointerCapture(h.pointerId);
+    }
+  },
+
+  _throw(event) {
+    const h = this.hold;
+    if (!h) return;
+    const physics = this.grid.modules.get('core.physics')?.api;
+    if (!physics) return this._cancelHold();
+    this._carry(event);
+    this.hold = null;
+    const T = this.THREE,
+      first = h.samples[0],
+      last = h.samples.at(-1);
+    // Estimate a flick from the last 110 ms. Waiting before release gives
+    // zero velocity. Cap travel so a short drag stays on a typical board.
+    const velocity = last.point
+      .clone()
+      .sub(first.point)
+      .multiplyScalar(360 / Math.max(30, last.time - first.time))
+      .clampLength(0, 5);
+    velocity.y = Math.max(0, velocity.y) + (h.moved ? Math.min(3, velocity.length() * 0.35) : 3.6);
+    const roll = { units: [h.unit], dice: h.unit.dice, modifier: 0, tag: h.unit.dice[0].roll.tag };
+    this._quietly(new Promise((resolve, reject) => Object.assign(roll, { resolve, reject })));
+    this.rolls.add(roll);
+    for (const die of roll.dice) {
+      const spin = new T.Vector3(velocity.z, 0, -velocity.x).multiplyScalar(0.6 / die.radius);
+      const tumble = h.moved ? Math.min(6, velocity.length() * 1.5) : 13;
+      spin.addScaledVector(
+        new T.Vector3(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).normalize(),
+        tumble,
+      );
+      die.mesh.material = die.kit.material;
+      physics.setBodyEditing(OWNER, die.id, false);
+      physics.updateBody(OWNER, die.id, { velocity, angularVelocity: spin });
+      Object.assign(die, {
+        roll,
+        value: null,
+        still: 0,
+        rest: null,
+        born: this.clock,
+        lastHit: this.clock,
+        v: velocity.clone(),
+      });
+    }
+    this._refresh();
   },
 
   // ---- frame ----
@@ -584,7 +915,9 @@ export default {
   _trim(coming = 0) {
     for (const old of [...this.dice.values()]) {
       if (this.dice.size + coming <= MAX_TABLE) break;
-      if (!this.rolls.has(old.roll)) this._take(old);
+      if (!this.dice.has(old.id) || this.rolls.has(old.roll) || this.hold?.unit.dice.includes(old)) continue;
+      const unit = old.roll.units.find((u) => u.dice.includes(old));
+      for (const part of unit.dice) this._take(part);
     }
   },
 
@@ -775,7 +1108,7 @@ export default {
       if (!keep) this.api.clear();
       else {
         const active = [...this.rolls].reduce((sum, roll) => sum + roll.dice.length, 0);
-        if (active + thrown.length > MAX_TABLE)
+        if (active + (this.hold?.unit.dice.length || 0) + thrown.length > MAX_TABLE)
           return Promise.reject(new Error('Wait for the current dice to settle.'));
         this._trim(thrown.length);
       }
@@ -889,6 +1222,7 @@ export default {
 
     /** Remove every die and number, or only the dice thrown with { tag }. */
     clear({ tag = null } = {}) {
+      if (tag == null || this.hold?.unit.dice[0].roll.tag === tag) this._cancelHold();
       if (tag != null) {
         for (const roll of [...this.rolls])
           if (roll.tag === tag) {
@@ -945,7 +1279,126 @@ export default {
 
   // ---- dice tray ----
 
-  _trayOptions() {
+  _launcher() {
+    const content = document.createElement('button');
+    content.type = 'button';
+    content.className = 'grid-dice-launcher';
+    content.title = 'Open Dice Tray';
+    content.setAttribute('aria-label', content.title);
+    content.innerHTML =
+      '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 2 36 11V29L20 38 4 29V11Z M20 2 4 29H36Z M4 11 20 38 36 11Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+    // Grid handles touch and pen drags. Capture mouse drags on the button itself.
+    let drag,
+      moved = false;
+    content.onpointerdown = (e) => {
+      moved = false;
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      const widget = this.grid.modules.get('core.ui').api.getWidget(LAUNCHER);
+      if (!widget || widget.movementLocked) return;
+      const rect = widget.el.getBoundingClientRect();
+      const layer = widget.el.closest('.grid-widget-layer')?.getBoundingClientRect();
+      drag = {
+        widget,
+        x: e.clientX,
+        y: e.clientY,
+        left: rect.left - (layer?.left || 0),
+        top: rect.top - (layer?.top || 0),
+      };
+      content.setPointerCapture(e.pointerId);
+    };
+    content.onpointermove = (e) => {
+      if (!drag || !content.hasPointerCapture(e.pointerId)) return;
+      const dx = e.clientX - drag.x,
+        dy = e.clientY - drag.y;
+      if (!moved && Math.hypot(dx, dy) < 5) return;
+      moved = true;
+      drag.nextX = drag.left + dx;
+      drag.nextY = drag.top + dy;
+      drag.widget.el.style.left = drag.nextX + 'px';
+      drag.widget.el.style.top = drag.nextY + 'px';
+    };
+    content.onlostpointercapture = () => {
+      if (drag && moved) {
+        drag.widget.setPosition(drag.nextX, drag.nextY);
+        drag.widget.snapToCorner({ distance: 36 });
+      }
+      drag = null;
+    };
+    content.onclick = (e) => {
+      if (!moved || !e.detail) this.api.openTray();
+    };
+    return {
+      chrome: 'bare',
+      content,
+      width: 48,
+      ariaLabel: content.title,
+      cornerSnapping: { size: 48, gap: 8, edge: 12, snapDistance: 36 },
+      cornerSlot: { corner: 'bottom-right', axis: 'vertical', index: 3 },
+    };
+  },
+
+  _chooseDice(anchor) {
+    const same = this.pickerAnchor === anchor;
+    this.closePicker?.();
+    if (same || this.paused || !anchor.isConnected) return;
+    const { content: popup, onDispose } = this._trayOptions(true);
+    popup.popover = 'manual';
+    popup.tabIndex = -1;
+    popup.setAttribute('role', 'dialog');
+    popup.setAttribute('aria-label', 'Choose dice');
+    this.pickerAnchor = anchor;
+    anchor.setAttribute('aria-expanded', 'true');
+    document.body.append(popup);
+    popup.showPopover();
+    const listeners = new AbortController();
+    let frame;
+    const close = (this.closePicker = () => {
+      cancelAnimationFrame(frame);
+      listeners.abort();
+      onDispose();
+      popup.remove();
+      anchor.setAttribute('aria-expanded', 'false');
+      this.pickerAnchor = this.closePicker = null;
+    });
+    const position = () => {
+      if (!anchor.isConnected || !anchor.getClientRects().length) return close();
+      const rect = anchor.getBoundingClientRect();
+      const top =
+        rect.bottom + 8 + popup.offsetHeight <= innerHeight
+          ? rect.bottom + 6
+          : rect.top - popup.offsetHeight - 6;
+      popup.style.top = Math.max(6, top) + 'px';
+      popup.style.left =
+        Math.max(
+          6,
+          Math.min(innerWidth - popup.offsetWidth - 6, rect.left + rect.width / 2 - popup.offsetWidth / 2),
+        ) + 'px';
+      frame = requestAnimationFrame(position);
+    };
+    position();
+    const opts = { capture: true, signal: listeners.signal };
+    document.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!popup.contains(e.target) && !anchor.contains(e.target)) close();
+      },
+      opts,
+    );
+    popup.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+        anchor.focus();
+      },
+      opts,
+    );
+    popup.querySelector('button').focus({ preventScroll: true });
+  },
+
+  _trayOptions(compact = false) {
     const root = document.createElement('div');
     root.className = 'grid-dice-tray';
     const el = (tag, cls, text) => {
@@ -1057,8 +1510,29 @@ export default {
     keep.title = 'On: every throw adds dice. Off: a new throw replaces the last one.';
     const options = el('div', 'grid-dice-options');
     options.append(keep, sizes);
-    foot.append(clear);
-    root.append(dice, line, roll, total, list, options, foot);
+    foot.append(
+      clear,
+      button(
+        '',
+        'Settings',
+        () => {
+          const ui = this.grid.modules.get('core.ui').api;
+          if (ui.openWidgetSettings) ui.openWidgetSettings(LAUNCHER);
+          else ui.openCyberdeck('settings');
+        },
+        'Dice Tray button settings',
+      ),
+    );
+    const hint = el(
+      'small',
+      'grid-dice-hint',
+      'Drag a die to throw it again. Pause before release to drop it.',
+    );
+    root.append(dice, line, roll);
+    if (compact) {
+      root.classList.add('grid-dice-picker');
+      root.prepend(el('strong', '', 'Choose dice'));
+    } else root.append(total, list, hint, options, foot);
     const pane = {
       refresh: () => {
         for (const s of SIDES) {
@@ -1069,6 +1543,7 @@ export default {
         formula.textContent = describeRoll(this._picked());
         modText.textContent = this.modifier > 0 ? '+' + this.modifier : String(this.modifier);
         sizes.value = this.size;
+        const focused = document.activeElement;
         undo.hidden = !this.modifier && !Object.values(this.picks).some(Boolean);
         box.checked = this.keep;
         clear.disabled = !this.dice.size;
@@ -1078,6 +1553,11 @@ export default {
         roll.disabled = rolling || this.paused || bodies(this._picked().dice) > MAX_DICE;
         roll.textContent =
           bodies(this._picked().dice) > MAX_DICE ? 'Pick at most 40 dice' : rolling ? 'Rolling…' : 'Roll';
+        if (compact) {
+          if ((focused === undo && undo.hidden) || (focused === roll && roll.disabled))
+            root.focus({ preventScroll: true });
+          return;
+        }
         total.textContent = rolling ? '…' : last ? last.total : '–';
         total.classList.toggle(
           'is-crit',
@@ -1118,7 +1598,8 @@ export default {
     const page = document.createElement('div');
     page.innerHTML = `<p>Dice are solid objects. They bounce off whatever is in the way, and the number on top is your result.</p>
 <h3>Rolling</h3><ul><li>Open the <b>Dice Tray</b> from Cyberdeck → Modules → Dice Tray. Click a die to add it, right-click to take one away. Use × to clear your selection. An empty tray rolls one d20.</li>
-<li>In the Console, type <code>roll 2d20+3</code>.</li><li>In Pointer Tools or the Flatland toolbar, pick <b>Throw dice</b> and click where they should land.</li>
+<li>In the Console, type <code>roll 2d20+3</code>.</li><li>Use <b>Choose dice</b> in the toolbar to change the selection and roll. <b>Open Dice Tray</b> shows the full tray. Its Settings button leads to the optional circular launcher.</li><li>In Pointer Tools or the Flatland toolbar, pick <b>Throw dice</b> and click where they should land.</li>
+<li>Drag a settled die with <b>Select</b> or <b>Throw dice</b>. Flick to throw, pause before release to drop, or click to toss in place. Escape cancels. Picking up either half of a d100 moves the pair.</li>
 <li>Thrown dice stay on the table. <b>Clear dice</b> takes them away, or turn off <b>Keep dice</b> to have each throw replace the last. Past ${MAX_TABLE} dice, the oldest are removed.</li>
 <li>A <b>d100</b> is two ten-sided dice, one for the tens and one for the ones. 00 and 0 together are 100.</li></ul>
 <p>Dice are visible only to you. Read out your roll or use chat.</p>`;
@@ -1129,11 +1610,15 @@ export default {
     document.getElementById('grid-dice-styles')?.remove();
     const style = document.createElement('style');
     style.id = 'grid-dice-styles';
-    style.textContent = `.grid-dice-tray{display:flex;flex-direction:column;gap:8px;height:100%;overflow:auto;box-sizing:border-box;padding:4px;color:#e9ecff;font:500 14px "Avenir Next","Segoe UI",system-ui,sans-serif}
+    style.textContent = `.grid-dice-launcher{display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:#372776;color:#e0d9ff;border:1px solid #aa98ff;box-shadow:0 3px 12px #0005;cursor:pointer}.grid-dice-launcher:hover{background:#5943bc}.grid-dice-launcher svg{width:32px;pointer-events:none}
+.grid-dice-tray.grid-dice-picker{position:fixed;inset:auto;margin:0;background:#16172bf7;border:1px solid #555879;border-radius:14px;box-shadow:0 8px 28px #0006;width:min(358px,calc(100vw - 12px));height:auto;max-height:calc(100vh - 12px);padding:14px;pointer-events:auto}
+.grid-dice-picker:not(:popover-open){display:none}
+.grid-dice-tray{display:flex;flex-direction:column;gap:8px;height:100%;overflow:auto;box-sizing:border-box;padding:4px;color:#e9ecff;font:500 14px "Avenir Next","Segoe UI",system-ui,sans-serif}
 .grid-dice-tray button{font:inherit;color:inherit;cursor:pointer;border:0;background:#262842;border-radius:8px;padding:7px 11px}.grid-dice-tray button:hover{background:#343762}.grid-dice-tray button:focus-visible{outline:2px solid #7cc7ff;outline-offset:2px}
 .grid-dice-set{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.grid-dice-tray .grid-dice-die{position:relative;padding:5px;background:none;border-radius:10px}.grid-dice-tray .grid-dice-die:hover{background:#23253f}.grid-dice-die svg{display:block;width:100%}
 .grid-dice-die span{position:absolute;top:0;right:0;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:#fff;color:#14152b;font-size:12px;font-weight:800;text-align:center}
 .grid-dice-line{display:flex;align-items:center;justify-content:space-between;gap:10px}.grid-dice-formula{font-size:17px;font-weight:700}.grid-dice-mod{display:flex;align-items:center;gap:8px}.grid-dice-mod b{min-width:26px;text-align:center}
+.grid-dice-hint{font-size:12px;color:#b6bed7;line-height:1.4}
 .grid-dice-tray .grid-dice-roll{background:#6d4dff;font-size:19px;font-weight:800;padding:12px}.grid-dice-tray .grid-dice-roll:hover{background:#8064ff}
 .grid-dice-total{text-align:center;font-size:50px;line-height:1;font-weight:800}.grid-dice-total.is-crit{color:#ffd45e}
 .grid-dice-list{flex:1 1 0;min-height:31px;overflow:auto;display:flex;flex-direction:column;gap:3px}.grid-dice-list div{display:grid;grid-template-columns:auto 1fr auto;gap:12px;padding:5px 8px;border-radius:6px}.grid-dice-list div:first-child{background:#23253f}.grid-dice-list i{font-style:normal;color:#aab0d8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
